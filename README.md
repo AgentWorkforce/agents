@@ -1,13 +1,17 @@
+**Agent Workforce.**
+---
+A collection of ready-to-configure agents that react to events and do useful work. Each agent has its own purpose, connections and permissions.
+
 <p align="center">
   <img src="assets/banner.png" alt="Agents — the Agent Workforce" width="900">
 </p>
 
-**Agent Workforce.**
----
-A collection of proactive agents. Each folder is a deployable agent — a typed
-`persona.ts` (what it listens to + how it runs) and an `agent.ts` handler (what
-it does). The persona compiles to `persona.json`; deploy with
-`agentworkforce deploy ./<agent>/persona.json --mode cloud`.
+```
+Fork  →  Settings ▸ Environments ▸ "workforce"  →  Actions ▸ Deploy agent ▸ Run workflow
+              WORKFORCE_WORKSPACE_ID
+              WORKFORCE_WORKSPACE_TOKEN
+```
+
 
 ## The agents
 
@@ -67,12 +71,6 @@ and `npm run compile` names each one it skips.
 Every agent here is deployable into **your** Agent Workforce workspace, from a
 fork, with no interactive login and no terminal — set two secrets and dispatch a
 workflow.
-
-```
-Fork  →  Settings ▸ Environments ▸ "workforce"  →  Actions ▸ Deploy agent ▸ Run workflow
-              WORKFORCE_WORKSPACE_ID
-              WORKFORCE_WORKSPACE_TOKEN
-```
 
 1. **Get the two secrets.** `npm install && npx agentworkforce login` logs you in
    through the browser. `WORKFORCE_WORKSPACE_ID` is the workspace's **cloud

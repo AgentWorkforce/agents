@@ -13,14 +13,14 @@
       "installedPath": ".agents/skills/choosing-swarm-patterns/SKILL.md"
     },
     "@agent-relay/writing-agent-relay-workflows#codex": {
-      "version": "1.6.18",
-      "resolved": "https://registry.prpm.dev/api/v1/packages/%40agent-relay%2Fwriting-agent-relay-workflows/1.6.18.tar.gz",
-      "integrity": "sha256-20c729f856d099a0f687a5b40a33afe07c2902528b7677e902578963a4fad748",
+      "version": "2.0.0",
+      "resolved": "https://registry.prpm.dev/api/v1/packages/%40agent-relay%2Fwriting-agent-relay-workflows/2.0.0.tar.gz",
+      "integrity": "sha256-8d4c6f7bf7953801c38b2fc521c2edfc7b6af588c8948703074fdcf01c9192e7",
       "format": "codex",
       "subtype": "skill",
       "sourceFormat": "claude",
       "sourceSubtype": "skill",
-      "installedPath": ".agents/skills/writing-agent-relay-workflows/SKILL.md"
+      "installedPath": ".agents/skills/writing-agent-relay-workflows"
     },
     "@agent-relay/relay-80-100-workflow#codex": {
       "version": "1.0.8",
@@ -57,14 +57,14 @@
       "installedPath": ".claude/skills/choosing-swarm-patterns/SKILL.md"
     },
     "@agent-relay/writing-agent-relay-workflows#claude": {
-      "version": "1.6.18",
-      "resolved": "https://registry.prpm.dev/api/v1/packages/%40agent-relay%2Fwriting-agent-relay-workflows/1.6.18.tar.gz",
-      "integrity": "sha256-20c729f856d099a0f687a5b40a33afe07c2902528b7677e902578963a4fad748",
+      "version": "2.0.0",
+      "resolved": "https://registry.prpm.dev/api/v1/packages/%40agent-relay%2Fwriting-agent-relay-workflows/2.0.0.tar.gz",
+      "integrity": "sha256-8d4c6f7bf7953801c38b2fc521c2edfc7b6af588c8948703074fdcf01c9192e7",
       "format": "claude",
       "subtype": "skill",
       "sourceFormat": "claude",
       "sourceSubtype": "skill",
-      "installedPath": ".claude/skills/writing-agent-relay-workflows/SKILL.md"
+      "installedPath": ".claude/skills/writing-agent-relay-workflows"
     },
     "@agent-relay/relay-80-100-workflow#claude": {
       "version": "1.0.8",
@@ -131,7 +131,7 @@
       "installedPath": ".agents/skills/creating-cloud-persona"
     }
   },
-  "generated": "2026-07-14T16:30:55.281Z",
+  "generated": "2026-12-15T08:13:21.334Z",
   "collections": {
     "agent-relay-starter": {
       "name_slug": "agent-relay-starter",

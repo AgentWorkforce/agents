@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   UsageError,
@@ -39,16 +39,21 @@ function makeLog() {
 
 // --- registry ---------------------------------------------------------------
 
-test('every top-level agent directory is in the deploy registry', () => {
+test('the deploy registry covers top-level agents that opt into hosted deployment', async () => {
   const onDisk = readdirSync(repoRoot, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && existsSync(join(repoRoot, entry.name, 'persona.ts')))
     .map((entry) => entry.name)
     .sort();
+  const hosted = [];
+  for (const name of onDisk) {
+    const { default: persona } = await import(pathToFileURL(join(repoRoot, '.test-build', name, 'persona.js')));
+    if (persona.cloud !== false) hosted.push(name);
+  }
   const registered = registry.agents.map((agent) => agent.name).sort();
   assert.deepEqual(
     registered,
-    onDisk,
-    'scripts/deploy/agents.json has drifted from the agents on disk — add the new agent there so it can be deployed',
+    hosted,
+    'scripts/deploy/agents.json has drifted from the hosted personas on disk',
   );
 });
 

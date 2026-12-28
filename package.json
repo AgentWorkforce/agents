@@ -16,13 +16,16 @@
     "compile": "node scripts/compile-personas.mjs",
     "evals": "npm run compile && node scripts/evals/run-evals.mjs",
     "evals:hn": "node scripts/run-hn-platform-cases.mjs",
-    "evals:live": "npm run compile && node scripts/evals/run-evals.mjs --live --judge"
+    "evals:live": "npm run compile && node scripts/evals/run-evals.mjs --live --judge",
+    "start:t3-overlord": "tsx t3-overlord/agent.ts"
   },
   "dependencies": {
     "@agentworkforce/compose": "4.1.61",
     "@agentworkforce/delivery": "4.1.61",
     "@agentworkforce/persona-kit": "4.1.61",
     "@agentworkforce/runtime": "4.1.61",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@relaycast/sdk": "8.0.4",
     "@relayfile/adapter-daytona": "^0.1.1",
     "@relayfile/relay-helpers": "0.4.11",
     "@relayflows/core": "^1.0.6"
@@ -32,7 +35,8 @@
     "agentworkforce": "4.1.61",
     "esbuild": "^0.25.12",
     "tsx": "^4.22.4",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "ws": "8.21.0"
   },
   "overrides": {
     "@agentworkforce/deploy": "4.1.61",

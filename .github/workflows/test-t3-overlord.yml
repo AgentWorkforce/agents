@@ -1,0 +1,36 @@
+name: T3 Overlord
+
+on:
+  pull_request:
+    paths:
+      - 't3-overlord/**'
+      - 'tests/t3-overlord.test.mjs'
+      - 'package*.json'
+      - 'tsconfig.json'
+      - '.github/workflows/test-t3-overlord.yml'
+  push:
+    branches: [main]
+    paths:
+      - 't3-overlord/**'
+      - 'tests/t3-overlord.test.mjs'
+      - 'package*.json'
+      - 'tsconfig.json'
+      - '.github/workflows/test-t3-overlord.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test

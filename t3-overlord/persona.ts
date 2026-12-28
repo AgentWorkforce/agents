@@ -7,6 +7,7 @@ export default definePersona({
   cloud: false,
   harness: 'codex',
   model: 'gpt-5.4',
+  harnessSettings: { reasoning: 'medium', timeoutSeconds: 300 },
   relay: { inbox: ['@self'] },
   systemPrompt:
     'You are T3 Overlord. Use the persistent T3 Overlord Relay service to delegate scoped tasks, ' +

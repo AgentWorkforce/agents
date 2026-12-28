@@ -266,7 +266,12 @@ test('Relay push persists DMs before acknowledgement and replies via a verified 
   const http = createServer(async (req, res) => {
     let data = null;
     if (req.url === '/v1/agent/node-token') data = { token: 'fixture-node-token', node_id: 'node-1', node_name: 'direct-overlord' };
-    if (req.url === '/v1/dm/conversations?limit=100') data = [{ id: 'dm-001', type: '1:1', participants: parties }];
+    if (req.url === '/v1/dm/conversations') {
+      data = [
+        ...Array.from({ length: 100 }, (_, i) => ({ id: `newer-${i}`, type: '1:1', participants: [] })),
+        { id: 'dm-001', type: '1:1', participants: parties }
+      ];
+    }
     if (req.method === 'POST' && req.url === '/v1/dm') {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);

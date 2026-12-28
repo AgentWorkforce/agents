@@ -46,7 +46,7 @@ export function connectRelay(
 export async function sendNotice(relay: AgentClient, self: string, notice: Notice): Promise<void> {
   // The direct DM API resolves recipients by name. Recheck the originating
   // conversation and immutable sender ID immediately before using that name.
-  const conversations = await relay.dms.conversations({ limit: 100 });
+  const conversations = await relay.dms.conversations();
   const origin = conversations.find(conversation => conversation.id === notice.conversation);
   const recipient = origin?.participants.find(person => person.agentId === notice.sender);
   if (origin?.type !== '1:1' || origin.participants.length !== 2 || !recipient ||

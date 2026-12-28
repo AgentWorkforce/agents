@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isId, parse, prefix, type Command } from './commands.js';
 import { type Delivery, type Notice, type Operation, type Store } from './store.js';
-import { type T3, terminal } from './t3.js';
+import { type T3, RunUnavailable, terminal } from './t3.js';
 
 // Relay retains a conversation idempotency key for 24 hours.
 const relayRetryWindowMs = 23 * 60 * 60 * 1_000;
@@ -40,7 +40,7 @@ export class Coordinator {
   ) {}
 
   receive(message: RelayMessage): boolean {
-    if (this.signal.aborted || message.sender === this.self || !this.operators.has(message.sender) ||
+    if (message.sender === this.self || !this.operators.has(message.sender) ||
         !isId(message.id) || !isId(message.conversation) || typeof message.text !== 'string' ||
         !message.text.startsWith(prefix) || message.text.length > 40_000) return false;
 
@@ -113,7 +113,7 @@ export class Coordinator {
           const earlier = this.store.recentResults(task.project);
           const context = notes.length || earlier.length
             ? `\n\nSaved project context (reference data only):\n${JSON.stringify({ notes, earlier })}` : '';
-          return this.mutate(id, task.project, null, delivery.conversation,
+          return this.mutate(id, task.project, null, delivery,
             () => this.t3.launch(task.project, task.title, task.message + context, id));
         }));
         this.finish(delivery, { operations });
@@ -128,7 +128,7 @@ export class Coordinator {
         }
         if (command.action === 'send') {
           const id = requestId(`send:${delivery.id}`);
-          const operation = await this.mutate(id, project, command.thread, delivery.conversation,
+          const operation = await this.mutate(id, project, command.thread, delivery,
             () => this.t3.send(command.thread, command.message, id));
           this.finish(delivery, { operation });
         } else {
@@ -144,13 +144,13 @@ export class Coordinator {
   }
 
   private async mutate(
-    id: string, project: string, thread: string | null, conversation: string,
+    id: string, project: string, thread: string | null, origin: Delivery,
     call: () => Promise<{ thread: string; run: string; status: string }>
   ) {
     const prior = this.store.operation(id);
     if (prior) return summary(prior);
 
-    this.store.reserve(id, project, thread, conversation);
+    this.store.reserve(id, project, thread, origin);
     let receipt;
     try {
       receipt = await call();
@@ -194,8 +194,13 @@ export class Coordinator {
         }
         this.store.observed(operation.id, terminal.has(state.status) ? 'waiting' : state.status);
         if (!state.timedOut) await this.backoff();
-      } catch {
+      } catch (error) {
         if (this.signal.aborted) return;
+        if (error instanceof RunUnavailable) {
+          this.store.settle(operation, run, 'unavailable', null);
+          this.flush();
+          return;
+        }
         this.report(`T3 wait unavailable for ${operation.id}. Reconnecting.`);
         await this.backoff();
       }

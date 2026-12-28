@@ -6,9 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { AgentClient, HttpClient } from '@relaycast/sdk';
 import { WebSocketServer } from 'ws';
-import { connectRelay } from '../.test-build/t3-overlord/agent.js';
+import { connectRelay, relayClient, sendNotice } from '../.test-build/t3-overlord/agent.js';
 import { parse } from '../.test-build/t3-overlord/lib/commands.js';
 import { Coordinator, requestId } from '../.test-build/t3-overlord/lib/coordinator.js';
 import { Store } from '../.test-build/t3-overlord/lib/store.js';
@@ -128,7 +127,11 @@ function fakeServer(t) {
         }
         case 't3_thread_wait': {
           const complete = (status, runId = args.runId, timedOut = false) => {
-            send({ threadId: args.threadId, runId, status, timedOut });
+            if (status === 'missing') {
+              respond(res, id, { isError: true, content: [{ type: 'text', text: `Thread ${args.threadId} was not found.` }] });
+            } else {
+              send({ threadId: args.threadId, runId, status, timedOut });
+            }
           };
           const existing = pending.get(args.runId);
           if (existing) complete(...existing);
@@ -219,7 +222,7 @@ test('store preserves inbox dedupe, scoped memory, receipts and binding across c
   const other = dm('m-2', '/t3 test');
   first.accept(other);
   first.finish(other, 'another notice', { project: 'B', key: 'same', value: 'beta' });
-  first.reserve('job-1', 'A', null, command.conversation);
+  first.reserve('job-1', 'A', null, command);
   first.record('job-1', 'thread-1', 'run-1', 'running');
   first.close();
 
@@ -252,49 +255,59 @@ test('only accepts a canonical loopback MCP endpoint', () => {
   assert.doesNotThrow(() => new T3('http://[::1]:1234/mcp', 'token', signal));
 });
 
-test('Relay push persists an authorized DM before the SDK acknowledges it', async t => {
+test('Relay push persists DMs before acknowledgement and replies via a verified direct recipient', async t => {
   const dir = stateDir(t);
   const store = new Store(dir);
   const errors = [];
   const fatal = [];
   const acknowledged = [];
-  const http = createServer((req, res) => {
-    const data = req.url === '/v1/agent/node-token'
-      ? { token: 'fixture-node-token', node_id: 'node-1', node_name: 'direct-overlord' }
-      : null;
+  const sent = [];
+  const parties = [{ agent_id: agentId, agent_name: 't3-overlord' }, { agent_id: operator, agent_name: 'Operator' }];
+  const http = createServer(async (req, res) => {
+    let data = null;
+    if (req.url === '/v1/agent/node-token') data = { token: 'fixture-node-token', node_id: 'node-1', node_name: 'direct-overlord' };
+    if (req.url === '/v1/dm/conversations?limit=100') data = [{ id: 'dm-001', type: '1:1', participants: parties }];
+    if (req.method === 'POST' && req.url === '/v1/dm') {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      sent.push({ ...JSON.parse(Buffer.concat(chunks).toString('utf8')), key: req.headers['idempotency-key'] });
+    }
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ ok: true, data }));
   });
   const websocket = new WebSocketServer({ server: http, path: '/v1/node/ws' });
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
-  const relay = new AgentClient(new HttpClient({ apiKey: 'fixture-relay-token', baseUrl: `http://127.0.0.1:${http.address().port}` }));
+  const relay = relayClient('fixture-relay-token', `http://127.0.0.1:${http.address().port}`);
+  let stopRelay;
 
   t.after(async () => {
-    await relay.disconnect();
+    await stopRelay?.();
     websocket.close();
     http.close();
     http.closeAllConnections();
     store.close();
   });
   let wakeups = 0;
+  let peer;
+  const push = (socket, seq, type) => socket.send(JSON.stringify({
+    v: 1, type: 'deliver', agent: 't3-overlord', seq,
+    payload: {
+      type,
+      data: {
+        conversation_id: 'dm-001', id: `message-${seq}`,
+        from_agent_id: operator, from_name: 'Operator', text: '/t3 {"action":"status"}'
+      }
+    }
+  }));
   websocket.on('connection', socket => {
+    peer = socket;
     socket.on('message', raw => {
       try {
         const frame = JSON.parse(String(raw));
         if (frame.type === 'node.register') {
-          for (const [seq, type] of [[1, 'dm.received'], [2, 'group_dm.received']]) {
-            socket.send(JSON.stringify({
-              v: 1, type: 'deliver', agent: 't3-overlord', seq,
-              payload: {
-                type,
-                data: {
-                  conversation_id: 'dm-001', id: `message-${seq}`,
-                  from_agent_id: operator, from_name: 'Operator', text: '/t3 {"action":"status"}'
-                }
-              }
-            }));
-          }
+          push(socket, 1, 'dm.received');
+          push(socket, 2, 'group_dm.received');
         } else if (frame.type === 'delivery.ack') {
           assert.equal(store.next()?.id, 'message-1');
           acknowledged.push(frame.up_to_seq);
@@ -304,8 +317,9 @@ test('Relay push persists an authorized DM before the SDK acknowledges it', asyn
       }
     });
   });
-  connectRelay(relay, {
+  stopRelay = connectRelay(relay, {
     receive(message) {
+      if (message.id === 'message-3') throw new Error('Disk write error');
       assert.equal(message.sender, operator);
       assert.equal(message.conversation, 'dm-001');
       assert.equal(message.id, 'message-1');
@@ -318,6 +332,22 @@ test('Relay push persists an authorized DM before the SDK acknowledges it', asyn
   assert.equal(wakeups, 1);
   assert.deepEqual(errors, []);
   assert.deepEqual(fatal, []);
+
+  store.finish(store.next(), 'T3 Overlord · ready');
+  const notice = store.nextNotice();
+  await sendNotice(relay, agentId, notice);
+  assert.deepEqual(sent, [{ to: 'Operator', text: notice.text, mode: 'wait', key: requestId(notice.id) }]);
+  parties.push({ agent_id: 'additional', agent_name: 'Additional' });
+  await assert.rejects(sendNotice(relay, agentId, notice), /original direct Relay recipient/);
+  assert.equal(sent.length, 1);
+
+  const closed = once(peer, 'close');
+  push(peer, 3, 'dm.received');
+  push(peer, 4, 'group_dm.received');
+  await closed;
+  assert.deepEqual(acknowledged, [1, 2]);
+  assert.deepEqual(fatal, ['Overlord could not persist a Relay delivery']);
+  assert.deepEqual(errors, []);
 });
 
 test('Relay commands fan out over fake /mcp, resume event waits, and report completion and failure once', async t => {
@@ -389,8 +419,27 @@ test('Relay commands fan out over fake /mcp, resume event waits, and report comp
   assert.deepEqual(status.payload.operations.map(row => row.status), ['queued', 'completed']);
   assert.equal(fake.calls.filter(call => call.name === 't3_thread_launch').length, 2);
   assert.equal(notices.filter(notice => notice.id.startsWith('run:')).length, 2);
+  await until(() => fake.waiting('run-followup'));
+  fake.settle('run-followup', 'missing');
+  const missing = await until(() => notices.find(notice => notice.payload.status === 'unavailable'));
+  assert.equal(missing.payload.run, 'run-followup');
+  assert.deepEqual(connection.store.pending(), []);
   assert.deepEqual(reports, []);
   assert.equal(readFileSync(join(dir, 'overlord.sqlite')).includes(Buffer.from('fixture-secret')), false);
+});
+
+test('an authorized delivery arriving during graceful shutdown is saved for restart', t => {
+  const dir = stateDir(t);
+  const store = new Store(dir);
+  const controller = new AbortController();
+  controller.abort();
+  const coordinator = new Coordinator(store, {}, agentId, new Set([operator]), async () => {}, controller.signal, () => {});
+  const delivery = dm('shutdown', { action: 'status' });
+  assert.equal(coordinator.receive(delivery), true);
+  store.close();
+  const reopened = new Store(dir);
+  assert.equal(reopened.next().id, 'shutdown');
+  reopened.close();
 });
 
 test('lost or malformed mutation receipts remain in doubt after restart and are never resent', async t => {

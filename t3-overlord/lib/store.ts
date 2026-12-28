@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 export interface Delivery {
   id: string;
   conversation: string;
+  sender: string;
   text: string;
 }
 
@@ -16,11 +17,13 @@ export interface Operation {
   status: string;
   result: string | null;
   conversation: string;
+  sender: string;
 }
 
 export interface Notice {
   id: string;
   conversation: string;
+  sender: string;
   text: string;
   attemptedAt: number | null;
 }
@@ -53,16 +56,16 @@ export class Store {
         PRAGMA locking_mode = EXCLUSIVE;
         BEGIN EXCLUSIVE;
         CREATE TABLE IF NOT EXISTS identity (id INTEGER PRIMARY KEY CHECK (id = 1), relay TEXT, environment TEXT);
-        CREATE TABLE IF NOT EXISTS inbox (id TEXT PRIMARY KEY, conversation TEXT NOT NULL, text TEXT);
+        CREATE TABLE IF NOT EXISTS inbox (id TEXT PRIMARY KEY, conversation TEXT NOT NULL, sender TEXT NOT NULL, text TEXT);
         CREATE TABLE IF NOT EXISTS memory (project TEXT, key TEXT, value TEXT NOT NULL, PRIMARY KEY (project, key));
         CREATE TABLE IF NOT EXISTS operations (
-          id TEXT PRIMARY KEY, project TEXT NOT NULL, thread TEXT, run TEXT, conversation TEXT NOT NULL,
+          id TEXT PRIMARY KEY, project TEXT NOT NULL, thread TEXT, run TEXT, conversation TEXT NOT NULL, sender TEXT NOT NULL,
           status TEXT NOT NULL DEFAULT 'in_doubt', result TEXT, resultRun TEXT, settled INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS operations_thread ON operations (thread);
         CREATE INDEX IF NOT EXISTS operations_pending ON operations (settled);
         CREATE TABLE IF NOT EXISTS outbox (
-          id TEXT PRIMARY KEY, conversation TEXT NOT NULL, text TEXT NOT NULL,
+          id TEXT PRIMARY KEY, conversation TEXT NOT NULL, sender TEXT NOT NULL, text TEXT NOT NULL,
           attemptedAt INTEGER, retryAt INTEGER DEFAULT 0
         );
         COMMIT;
@@ -86,12 +89,12 @@ export class Store {
   }
 
   accept(delivery: Delivery): boolean {
-    return this.db.prepare('INSERT OR IGNORE INTO inbox VALUES (?, ?, ?)')
-      .run(delivery.id, delivery.conversation, delivery.text).changes === 1;
+    return this.db.prepare('INSERT OR IGNORE INTO inbox VALUES (?, ?, ?, ?)')
+      .run(delivery.id, delivery.conversation, delivery.sender, delivery.text).changes === 1;
   }
 
   next(): Delivery | undefined {
-    return this.db.prepare('SELECT id, conversation, text FROM inbox WHERE text IS NOT NULL ORDER BY rowid LIMIT 1')
+    return this.db.prepare('SELECT id, conversation, sender, text FROM inbox WHERE text IS NOT NULL ORDER BY rowid LIMIT 1')
       .get() as unknown as Delivery | undefined;
   }
 
@@ -100,7 +103,7 @@ export class Store {
       if (note) {
         this.db.prepare('INSERT OR REPLACE INTO memory VALUES (?, ?, ?)').run(note.project, note.key, note.value);
       }
-      this.enqueue(`reply:${delivery.id}`, delivery.conversation, text);
+      this.enqueue(`reply:${delivery.id}`, delivery, text);
       this.db.prepare('UPDATE inbox SET text = NULL WHERE id = ?').run(delivery.id);
     });
   }
@@ -113,9 +116,9 @@ export class Store {
     `).all(project, project, after?.project ?? '', after?.key ?? '') as { project: string; key: string; value: string }[];
   }
 
-  reserve(id: string, project: string, thread: string | null, conversation: string): void {
-    this.db.prepare('INSERT INTO operations (id, project, thread, conversation) VALUES (?, ?, ?, ?)')
-      .run(id, project, thread, conversation);
+  reserve(id: string, project: string, thread: string | null, origin: Delivery): void {
+    this.db.prepare('INSERT INTO operations (id, project, thread, conversation, sender) VALUES (?, ?, ?, ?, ?)')
+      .run(id, project, thread, origin.conversation, origin.sender);
   }
 
   record(id: string, thread: string, run: string, status: string): void {
@@ -160,7 +163,7 @@ export class Store {
         .run(resultRun, status, result, operation.id);
       if (updated.changes) {
         this.enqueue(
-          `run:${operation.id}`, operation.conversation,
+          `run:${operation.id}`, operation,
           `T3 Overlord · ${JSON.stringify({ thread: operation.thread, run: operation.run, resultRun, status, result })}`
         );
       }
@@ -168,7 +171,7 @@ export class Store {
   }
 
   nextNotice(): Notice | undefined {
-    return this.db.prepare('SELECT id, conversation, text, attemptedAt FROM outbox WHERE retryAt <= ? ORDER BY rowid LIMIT 1')
+    return this.db.prepare('SELECT id, conversation, sender, text, attemptedAt FROM outbox WHERE retryAt <= ? ORDER BY rowid LIMIT 1')
       .get(Date.now()) as unknown as Notice | undefined;
   }
 
@@ -188,8 +191,8 @@ export class Store {
     this.db.prepare('DELETE FROM outbox WHERE id = ?').run(id);
   }
 
-  private enqueue(id: string, conversation: string, text: string): void {
-    this.db.prepare('INSERT INTO outbox (id, conversation, text) VALUES (?, ?, ?)').run(id, conversation, text);
+  private enqueue(id: string, origin: Pick<Delivery, 'sender' | 'conversation'>, text: string): void {
+    this.db.prepare('INSERT INTO outbox (id, conversation, sender, text) VALUES (?, ?, ?, ?)').run(id, origin.conversation, origin.sender, text);
   }
 
   private transaction(fn: () => void): void {

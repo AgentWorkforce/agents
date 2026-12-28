@@ -8,6 +8,7 @@ const waitTimeout = 40_000;
 
 export const terminal = new Set(['completed', 'failed', 'interrupted', 'cancelled', 'rolled_back']);
 const runStates = new Set(['preparing', 'queued', 'starting', 'running', 'waiting', ...terminal]);
+export class RunUnavailable extends Error {}
 
 export function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Expected an object');
@@ -153,7 +154,23 @@ export class T3 {
     const reply = await client.callTool({ name, arguments: args }, undefined, {
       signal: this.signal, timeout: name === 't3_thread_wait' ? waitTimeout + 8_000 : readTimeout
     });
-    if (reply.isError) throw new Error('T3 refused the tool call');
+    if (reply.isError) {
+      const code = record(reply.structuredContent ?? {}).code;
+      const text = Array.isArray(reply.content)
+        ? reply.content.find(part => part.type === 'text')?.text : undefined;
+      // T3's current tool error bridge generally keeps the message and drops
+      // the typed code. Recognize only its explicit missing-thread/run errors.
+      if (name === 't3_thread_wait' && (
+        code === 'thread_not_found' || code === 'run_not_found' ||
+        text === 'The thread was not found.' ||
+        text === `Thread ${args.threadId} was not found.` ||
+        text?.startsWith(`Thread ${args.threadId} was not found in project `) ||
+        text === `Run ${args.runId} does not belong to thread ${args.threadId}.`
+      )) {
+        throw new RunUnavailable('T3 no longer exposes the requested thread or run');
+      }
+      throw new Error('T3 refused the tool call');
+    }
     if (reply.structuredContent) return record(reply.structuredContent);
     if (Array.isArray(reply.content)) {
       for (const part of reply.content) {
